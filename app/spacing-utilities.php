@@ -42,13 +42,18 @@ add_action('template_redirect', function () {
  * only the classes printed before the flush get rules, and if the flush comes
  * inside the <head> the page gets none, rather than rules in the wrong place.
  * Output is never held back: if the buffer were later cleaned, held output
- * would be lost.
+ * would be lost. Output that is being cleaned is never sent, so it doesn't
+ * count as the head: the page printed after it still gets its rules.
  */
 function spacing_output_handler(string $bundle): \Closure
 {
     $headDone = false;
 
-    return function (string $chunk) use (&$headDone, $bundle): string {
+    return function (string $chunk, int $phase = 0) use (&$headDone, $bundle): string {
+        if ($phase & PHP_OUTPUT_HANDLER_CLEAN) {
+            return $chunk;
+        }
+
         if ($headDone || stripos(blank_inert_html($chunk), '</head>') === false) {
             return $chunk;
         }
@@ -79,11 +84,12 @@ function add_spacing_utilities(string $html, string $bundle): string
 
     // An attribute name starts after whitespace, a quote or a slash (browsers
     // accept id="a"class="b"); not after a dot or a hyphen, so neither
-    // data-class nor onload="this.rel=..." counts
+    // data-class nor onload="this.rel=..." counts. Browsers also accept
+    // spaces around the = (class = "b")
     $attr = '(?<=[\s"\'\/])';
 
     $used = [];
-    preg_match_all('/'.$attr.'class=(?:(["\'])(.*?)\1|([^\s"\'>]+))/is', $html, $attrs, PREG_SET_ORDER);
+    preg_match_all('/'.$attr.'class\s*=\s*(?:(["\'])(.*?)\1|([^\s"\'>]+))/is', $html, $attrs, PREG_SET_ORDER);
     foreach ($attrs as $classes) {
         foreach (preg_split('/\s+/', $classes[3] ?? $classes[2]) as $class) {
             if (preg_match('/^sage-([mp])([xytblr]?)-(?:(sm|md|lg|xl)-)?(0|[1-9]\d*|auto)$/', $class, $m)) {

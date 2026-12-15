@@ -132,6 +132,11 @@ it('reads a class attribute with no space before it', function () {
     expect(style(add(page('<div id="a"class="sage-mt-10">'))))->toBe('.sage-mt-10{margin-top:10px!important}');
 });
 
+it('reads a class attribute with spaces around the equals sign', function () {
+    expect(style(add(page("<div class = \"sage-mt-10\"></div><p class=\n'sage-pb-30'></p>"))))
+        ->toBe('.sage-pb-30{padding-bottom:30px!important}.sage-mt-10{margin-top:10px!important}');
+});
+
 it('ignores attributes that only end in class', function () {
     $page = page('<div data-class="sage-mt-10">');
 
@@ -153,6 +158,26 @@ it('adds nothing when a flush splits the head, and never adds the rules twice', 
     $sent .= $handler('<div class="sage-mb-20"></div></head>');
 
     expect($sent)->toBe(substr($page, 0, $cut).substr($page, $cut).'<div class="sage-mb-20"></div></head>');
+});
+
+it('adds the rules to a page printed after the buffer was cleaned', function () {
+    $handler = spacing_output_handler(BUNDLE);
+
+    $handler(page('<div class="sage-mb-20">'), PHP_OUTPUT_HANDLER_START | PHP_OUTPUT_HANDLER_CLEAN);
+
+    expect(style($handler(page('<div class="sage-mt-10">'), PHP_OUTPUT_HANDLER_FINAL)))
+        ->toBe('.sage-mt-10{margin-top:10px!important}');
+});
+
+it('adds the rules after a real ob_clean()', function () {
+    ob_start();
+    ob_start(spacing_output_handler(BUNDLE));
+    echo page('<div class="sage-mb-20">');
+    ob_clean();
+    echo page('<div class="sage-mt-10">');
+    ob_end_flush();
+
+    expect(style(ob_get_clean()))->toBe('.sage-mt-10{margin-top:10px!important}');
 });
 
 it('passes chunks after the head through untouched', function () {
