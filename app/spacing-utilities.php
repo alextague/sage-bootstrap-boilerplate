@@ -31,16 +31,38 @@ add_action('template_redirect', function () {
 
     $bundle = (string) wp_parse_url(get_template_directory_uri().'/public/build/assets/app-', PHP_URL_PATH);
 
-    // The handler sees the whole page unless something flushes or ends this
-    // buffer early; then only the classes printed before that point get rules.
-    // Holding the output back instead would lose it if the buffer were later
-    // cleaned, so it's passed through
-    ob_start(fn (string $html) => add_spacing_utilities($html, $bundle));
+    ob_start(spacing_output_handler($bundle));
 }, 1);
 
 /**
+ * An output buffer handler that adds the spacing rules once, to the chunk that
+ * holds the whole <head>.
+ *
+ * Normally that's the whole page. If something flushes this buffer early,
+ * only the classes printed before the flush get rules, and if the flush comes
+ * inside the <head> the page gets none, rather than rules in the wrong place.
+ * Output is never held back: if the buffer were later cleaned, held output
+ * would be lost.
+ */
+function spacing_output_handler(string $bundle): \Closure
+{
+    $headDone = false;
+
+    return function (string $chunk) use (&$headDone, $bundle): string {
+        if ($headDone || stripos(blank_inert_html($chunk), '</head>') === false) {
+            return $chunk;
+        }
+
+        $headDone = true;
+
+        return add_spacing_utilities($chunk, $bundle);
+    };
+}
+
+/**
  * Adds the rules for the page's spacing classes right before the theme
- * stylesheet, whose URL path starts with $bundle.
+ * stylesheet, whose URL path starts with $bundle. Only changes HTML that holds
+ * the whole <head>.
  */
 function add_spacing_utilities(string $html, string $bundle): string
 {
@@ -49,15 +71,21 @@ function add_spacing_utilities(string $html, string $bundle): string
     // blank them out, keeping offsets, before looking for where to insert
     $markup = blank_inert_html($html);
     $head = stripos($markup, '</head>');
+    $inHead = $head === false ? '' : substr($markup, 0, $head);
 
-    if ($head === false || stripos($html, 'id="spacing-utilities"') !== false) {
+    if (! preg_match('~<head(?=[\s>])~i', $inHead) || stripos($inHead, '<style id="spacing-utilities"') !== false) {
         return $html;
     }
 
+    // An attribute name starts after whitespace, a quote or a slash (browsers
+    // accept id="a"class="b"); not after a dot or a hyphen, so neither
+    // data-class nor onload="this.rel=..." counts
+    $attr = '(?<=[\s"\'\/])';
+
     $used = [];
-    preg_match_all('/\sclass=(?:(["\'])(.*?)\1|([^\s"\'>]+))/is', $html, $attrs, PREG_SET_ORDER);
-    foreach ($attrs as $attr) {
-        foreach (preg_split('/\s+/', $attr[3] ?? $attr[2]) as $class) {
+    preg_match_all('/'.$attr.'class=(?:(["\'])(.*?)\1|([^\s"\'>]+))/is', $html, $attrs, PREG_SET_ORDER);
+    foreach ($attrs as $classes) {
+        foreach (preg_split('/\s+/', $classes[3] ?? $classes[2]) as $class) {
             if (preg_match('/^sage-([mp])([xytblr]?)-(?:(sm|md|lg|xl)-)?(0|[1-9]\d*|auto)$/', $class, $m)) {
                 $used[$class] = $m;
             }
@@ -73,10 +101,9 @@ function add_spacing_utilities(string $html, string $bundle): string
     // Before the theme stylesheet, where _helper.scss sits in the cascade. If
     // that link isn't there, before the first stylesheet, so the rules still
     // come before the theme's; the end of the <head> only when it has no styles
-    $inHead = substr($markup, 0, $head);
-    $stylesheet = '<link\b(?=[^>]*\srel=["\']?stylesheet\b)[^>]*';
-    $theme = '~'.$stylesheet.'\shref=["\']?(?:https?:)?(?://[^/"\'\s>]+)?'.preg_quote($bundle, '~').'[^>]*>~i';
-    $anyStyle = '~'.$stylesheet.'>|<style\b~i';
+    $stylesheet = '<link\b(?=[^>]*'.$attr.'rel=["\']?stylesheet\b)[^>]*';
+    $theme = '~'.$stylesheet.$attr.'href=["\']?(?:https?:)?(?://[^/"\'\s>]+)?'.preg_quote($bundle, '~').'[^>]*>~i';
+    $anyStyle = '~'.$stylesheet.'>|<style(?=[\s>])~i';
 
     if (preg_match($theme, $inHead, $match, PREG_OFFSET_CAPTURE) || preg_match($anyStyle, $inHead, $match, PREG_OFFSET_CAPTURE)) {
         $at = $match[0][1];
@@ -94,7 +121,7 @@ function add_spacing_utilities(string $html, string $bundle): string
 function blank_inert_html(string $html): string
 {
     return preg_replace_callback(
-        '~<!--.*?-->|<(script|noscript|template)\b[^>]*>.*?</\1\s*>~is',
+        '~<!--(?:-?>|.*?-->)|<(script|noscript|template)(?=[\s/>])[^>]*>.*?</\1\s*>~is',
         fn ($block) => str_repeat(' ', strlen($block[0])),
         $html
     ) ?? $html;

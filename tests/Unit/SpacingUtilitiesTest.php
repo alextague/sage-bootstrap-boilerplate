@@ -3,6 +3,7 @@
 namespace Tests\Unit\SpacingUtilities;
 
 use function App\add_spacing_utilities;
+use function App\spacing_output_handler;
 
 require_once __DIR__.'/../Stubs/wordpress.php';
 require_once __DIR__.'/../../app/spacing-utilities.php';
@@ -86,6 +87,25 @@ it('leaves a page that already has the spacing rules untouched', function () {
     expect(add($page))->toBe($page);
 });
 
+it('still adds the rules when the body mentions the spacing style', function () {
+    $html = add(page('<code>&lt;style id="spacing-utilities"&gt;</code><div class="sage-mt-10">'));
+
+    expect(style($html))->toBe('.sage-mt-10{margin-top:10px!important}');
+});
+
+it('does not mistake custom elements or an empty comment for inert blocks', function () {
+    $head = '<template-x></template-x><script-loader></script-loader><!-->'.THEME_LINK;
+    $html = add(page('<div class="sage-mt-10"><template>x</template><script>y</script>-->', $head));
+
+    expect($html)->toContain('<!--><style id="spacing-utilities">.sage-mt-10{margin-top:10px!important}</style>'.THEME_LINK);
+});
+
+it('leaves HTML that does not hold the start of the head untouched', function () {
+    $tail = THEME_LINK.'</head><body><div class="sage-mt-10"></div></body></html>';
+
+    expect(add($tail))->toBe($tail);
+});
+
 it('orders rules as _helper.scss does, base rules before each breakpoint', function () {
     expect(style(add(page('<div class="sage-mb-20 sage-py-lg-80 sage-mx-auto sage-pt-md-10 sage-m-5 sage-mb-5">'))))->toBe(
         '.sage-mx-auto{margin-left:auto!important;margin-right:auto!important}'
@@ -108,8 +128,40 @@ it('reads single-quoted and unquoted classes, one rule per class', function () {
         ->toBe('.sage-pb-30{padding-bottom:30px!important}.sage-mt-10{margin-top:10px!important}');
 });
 
+it('reads a class attribute with no space before it', function () {
+    expect(style(add(page('<div id="a"class="sage-mt-10">'))))->toBe('.sage-mt-10{margin-top:10px!important}');
+});
+
 it('ignores attributes that only end in class', function () {
     $page = page('<div data-class="sage-mt-10">');
 
     expect(add($page))->toBe($page);
+});
+
+it('adds the rules to a page sent in one piece', function () {
+    $handler = spacing_output_handler(BUNDLE);
+
+    expect(style($handler(page('<div class="sage-mt-10">'))))->toBe('.sage-mt-10{margin-top:10px!important}');
+});
+
+it('adds nothing when a flush splits the head, and never adds the rules twice', function () {
+    $handler = spacing_output_handler(BUNDLE);
+    $page = page('<div class="sage-mt-10"></div><script>var end = "</head>";</script>', THEME_LINK.'<script>var s = "');
+    $cut = strpos($page, '<script>var s = "') + 17;
+
+    $sent = $handler(substr($page, 0, $cut)).$handler(substr($page, $cut));
+    $sent .= $handler('<div class="sage-mb-20"></div></head>');
+
+    expect($sent)->toBe(substr($page, 0, $cut).substr($page, $cut).'<div class="sage-mb-20"></div></head>');
+});
+
+it('passes chunks after the head through untouched', function () {
+    $handler = spacing_output_handler(BUNDLE);
+    $head = '<html><head>'.THEME_LINK.'</head><body><div class="sage-mt-10">';
+
+    $first = $handler($head);
+    $rest = $handler('<p class="sage-mb-20"></p></head></body></html>');
+
+    expect(style($first))->toBe('.sage-mt-10{margin-top:10px!important}')
+        ->and($rest)->toBe('<p class="sage-mb-20"></p></head></body></html>');
 });
