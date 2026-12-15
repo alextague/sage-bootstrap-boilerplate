@@ -68,7 +68,7 @@
           "url": "https://www.gravityhelp.com/wp-content/plugins/gravitymanager/api.php?op=get_plugin&slug=gravityforms&key={%WP_PLUGIN_GF_KEY}"
         },
         "require": {
-          "composer/installers": "^1.4",
+          "composer/installers": "^1.4 || ^2.0",
           "gotoandplay/gravityforms-composer-installer": "^2.3"
         }
       }
