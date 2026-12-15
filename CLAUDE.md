@@ -233,6 +233,8 @@ Generated utility classes in `resources/css/common/_helper.scss`:
 - `.sage-py-{0-220}` (padding-y in 5px increments)
 - `.sage-mt-{0-220}`, `.sage-pt-{0-220}`, etc.
 
+Editors can type any of these into a module's Custom Classes field or editor content. They're not in the built CSS: `postcss.config.js` blocklists them, and `app/spacing-utilities.php` adds the rules each page uses in a `<style id="spacing-utilities">` right before the theme stylesheet, where `_helper.scss` sits in the bundle. Its rules and their order must match `_helper.scss`: change both together. Markup loaded later with JavaScript (an AJAX filter fetching another page) has to bring that page's `<style id="spacing-utilities">` along.
+
 ### Color System
 Color variables are defined in `resources/css/common/_variables.scss` using **descriptive appearance-based names** — the variable name describes what the color looks like, not an abstract role.
 
@@ -641,9 +643,11 @@ Module SCSS files should contain ONLY:
 - Prefer global `.sage-p`, `h2`, etc. classes over custom sizes
 
 ### PostCSS & PurgeCSS
-- PurgeCSS runs on production builds only and scans: `app/**/*.php`, `resources/views/**/*.php`, `resources/js/**/*.js`
-- Safelist in `postcss.config.js`: WordPress classes, FontAwesome, Fancybox, Splide, Hamburgers, and the generated color utilities
-- Add dynamic classes to safelist if they're being stripped incorrectly
+- PurgeCSS runs only in `npm run build`, so a purge problem never shows in `npm run dev`. Check layout on a production build before handing a site over
+- It keeps a selector only when every class, tag and attribute in it appears, written out in full, in a scanned file: `app/**/*.php`, `resources/views/**/*.php`, `resources/js/**/*.js`, Fancybox's CSS, and the Bootstrap components listed in `postcss.config.js` (their JS adds state classes such as `show` and `collapsing`). Importing carousel, popover, scrollspy, toast or tooltip means adding its file there
+- **Never build a styled class name from a variable** (`foo--{{ $count }}`, `` `is-${state}` ``). Print the full name for each option (`{{ $variation === 'gallery' ? 'carousel--gallery' : 'carousel--logos' }}`), or pass the value as a CSS variable (`style="--columns: {{ $count }}"` with `repeat(var(--columns), 1fr)`)
+- Anything that only exists in the database needs a safelist entry: classes editors type, tags in post content (`blockquote`, `pre`, `iframe`, tables… are already listed), widget markup (`post-date`). The safelist also covers WordPress classes, Splide, Hamburgers, Headroom, Gravity Forms, `data-bs-popper` and the generated color utilities
+- Spacing utilities are blocklisted, not safelisted (the full scale is about 160 KB, more than twice the rest of the stylesheet); `app/spacing-utilities.php` adds the ones each page uses
 
 ## Key Integration Points
 
@@ -665,7 +669,8 @@ Module SCSS files should contain ONLY:
 - `resources/css/common/_variables.scss` — Grid system and colors
 - `resources/css/vendor/_bootstrap.scss` — Included Bootstrap components and overrides
 - `vite.config.js` — Build configuration (update `base` path per project)
-- `postcss.config.js` — PurgeCSS safelist (add dynamic classes here)
+- `postcss.config.js` — PurgeCSS content, safelist and spacing blocklist
+- `app/spacing-utilities.php` — Adds each page's spacing utility rules (keep in step with `_helper.scss`)
 
 ## Deployment
 
