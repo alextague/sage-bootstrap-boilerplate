@@ -31,34 +31,12 @@ add_action('template_redirect', function () {
 
     $bundle = (string) wp_parse_url(get_template_directory_uri().'/public/build/assets/app-', PHP_URL_PATH);
 
-    ob_start(spacing_output_handler($bundle));
+    // The handler sees the whole page unless something flushes or ends this
+    // buffer early; then only the classes printed before that point get rules.
+    // Holding the output back instead would lose it if the buffer were later
+    // cleaned, so it's passed through
+    ob_start(fn (string $html) => add_spacing_utilities($html, $bundle));
 }, 1);
-
-/**
- * An output buffer handler that holds the page until it's complete.
- *
- * Classes anywhere in the body decide what goes in the head, so a flush partway
- * through (by a plugin, say) is held back instead of sent without its rules.
- * Output an ob_clean() throws away is dropped; what was flushed before it stays.
- */
-function spacing_output_handler(string $bundle): \Closure
-{
-    $page = '';
-
-    return function (string $chunk, int $phase) use (&$page, $bundle): string {
-        if (! ($phase & PHP_OUTPUT_HANDLER_CLEAN)) {
-            $page .= $chunk;
-        }
-
-        if (! ($phase & PHP_OUTPUT_HANDLER_FINAL)) {
-            return '';
-        }
-
-        [$html, $page] = [$page, ''];
-
-        return add_spacing_utilities($html, $bundle);
-    };
-}
 
 /**
  * Adds the rules for the page's spacing classes right before the theme
@@ -66,15 +44,20 @@ function spacing_output_handler(string $bundle): \Closure
  */
 function add_spacing_utilities(string $html, string $bundle): string
 {
-    $head = stripos($html, '</head>');
+    // Comments, scripts, <noscript> and <template> can hold text that looks
+    // like a tag (a </head> in a script string, a stylesheet in <noscript>);
+    // blank them out, keeping offsets, before looking for where to insert
+    $markup = blank_inert_html($html);
+    $head = stripos($markup, '</head>');
 
-    if ($head === false || ! preg_match_all('/class=(["\'])([^"\']*\bsage-[mp][^"\']*)\1/i', $html, $attrs)) {
+    if ($head === false || stripos($html, 'id="spacing-utilities"') !== false) {
         return $html;
     }
 
     $used = [];
-    foreach ($attrs[2] as $list) {
-        foreach (preg_split('/\s+/', $list) as $class) {
+    preg_match_all('/\sclass=(?:(["\'])(.*?)\1|([^\s"\'>]+))/is', $html, $attrs, PREG_SET_ORDER);
+    foreach ($attrs as $attr) {
+        foreach (preg_split('/\s+/', $attr[3] ?? $attr[2]) as $class) {
             if (preg_match('/^sage-([mp])([xytblr]?)-(?:(sm|md|lg|xl)-)?(0|[1-9]\d*|auto)$/', $class, $m)) {
                 $used[$class] = $m;
             }
@@ -88,12 +71,12 @@ function add_spacing_utilities(string $html, string $bundle): string
     }
 
     // Before the theme stylesheet, where _helper.scss sits in the cascade. If
-    // that link isn't there (an optimizer combined the CSS, say), before the
-    // first stylesheet, so the rules still come before the theme's; the end of
-    // the <head> only when it has no styles at all
-    $inHead = substr($html, 0, $head);
-    $theme = '~<link\b(?=[^>]*\brel=["\']?stylesheet\b)[^>]*\bhref=["\']?(?:https?:)?(?://[^/"\'\s>]+)?'.preg_quote($bundle, '~').'[^>]*>~i';
-    $anyStyle = '~<link\b[^>]*\brel=["\']?stylesheet\b[^>]*>|<style\b~i';
+    // that link isn't there, before the first stylesheet, so the rules still
+    // come before the theme's; the end of the <head> only when it has no styles
+    $inHead = substr($markup, 0, $head);
+    $stylesheet = '<link\b(?=[^>]*\srel=["\']?stylesheet\b)[^>]*';
+    $theme = '~'.$stylesheet.'\shref=["\']?(?:https?:)?(?://[^/"\'\s>]+)?'.preg_quote($bundle, '~').'[^>]*>~i';
+    $anyStyle = '~'.$stylesheet.'>|<style\b~i';
 
     if (preg_match($theme, $inHead, $match, PREG_OFFSET_CAPTURE) || preg_match($anyStyle, $inHead, $match, PREG_OFFSET_CAPTURE)) {
         $at = $match[0][1];
@@ -102,6 +85,19 @@ function add_spacing_utilities(string $html, string $bundle): string
     }
 
     return substr_replace($html, '<style id="spacing-utilities">'.$css.'</style>', $at, 0);
+}
+
+/**
+ * The HTML with comments and <script>, <noscript> and <template> elements
+ * replaced by spaces of the same length.
+ */
+function blank_inert_html(string $html): string
+{
+    return preg_replace_callback(
+        '~<!--.*?-->|<(script|noscript|template)\b[^>]*>.*?</\1\s*>~is',
+        fn ($block) => str_repeat(' ', strlen($block[0])),
+        $html
+    ) ?? $html;
 }
 
 /**
