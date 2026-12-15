@@ -29,10 +29,42 @@ add_action('template_redirect', function () {
         return;
     }
 
-    ob_start(__NAMESPACE__.'\\add_spacing_utilities');
+    $bundle = (string) wp_parse_url(get_template_directory_uri().'/public/build/assets/app-', PHP_URL_PATH);
+
+    ob_start(spacing_output_handler($bundle));
 }, 1);
 
-function add_spacing_utilities(string $html): string
+/**
+ * An output buffer handler that holds the page until it's complete.
+ *
+ * Classes anywhere in the body decide what goes in the head, so a flush partway
+ * through (by a plugin, say) is held back instead of sent without its rules.
+ * Output an ob_clean() throws away is dropped; what was flushed before it stays.
+ */
+function spacing_output_handler(string $bundle): \Closure
+{
+    $page = '';
+
+    return function (string $chunk, int $phase) use (&$page, $bundle): string {
+        if (! ($phase & PHP_OUTPUT_HANDLER_CLEAN)) {
+            $page .= $chunk;
+        }
+
+        if (! ($phase & PHP_OUTPUT_HANDLER_FINAL)) {
+            return '';
+        }
+
+        [$html, $page] = [$page, ''];
+
+        return add_spacing_utilities($html, $bundle);
+    };
+}
+
+/**
+ * Adds the rules for the page's spacing classes right before the theme
+ * stylesheet, whose URL path starts with $bundle.
+ */
+function add_spacing_utilities(string $html, string $bundle): string
 {
     $head = stripos($html, '</head>');
 
@@ -43,7 +75,7 @@ function add_spacing_utilities(string $html): string
     $used = [];
     foreach ($attrs[2] as $list) {
         foreach (preg_split('/\s+/', $list) as $class) {
-            if (preg_match('/^sage-([mp])([xytblr]?)-(?:(sm|md|lg|xl)-)?(\d+|auto)$/', $class, $m)) {
+            if (preg_match('/^sage-([mp])([xytblr]?)-(?:(sm|md|lg|xl)-)?(0|[1-9]\d*|auto)$/', $class, $m)) {
                 $used[$class] = $m;
             }
         }
@@ -55,11 +87,19 @@ function add_spacing_utilities(string $html): string
         return $html;
     }
 
-    // Before the theme stylesheet, where _helper.scss sits in the cascade;
-    // the end of the <head> only if that link isn't found
-    $at = preg_match('~<link\b[^>]*rel=["\']stylesheet["\'][^>]*/build/assets/app-[^>]*>~i', substr($html, 0, $head), $link, PREG_OFFSET_CAPTURE)
-        ? $link[0][1]
-        : $head;
+    // Before the theme stylesheet, where _helper.scss sits in the cascade. If
+    // that link isn't there (an optimizer combined the CSS, say), before the
+    // first stylesheet, so the rules still come before the theme's; the end of
+    // the <head> only when it has no styles at all
+    $inHead = substr($html, 0, $head);
+    $theme = '~<link\b[^>]*\bhref=["\']?(?:https?:)?(?://[^/"\'\s>]+)?'.preg_quote($bundle, '~').'[^>]*>~i';
+    $anyStyle = '~<link\b[^>]*\brel=["\']?stylesheet\b[^>]*>|<style\b~i';
+
+    if (preg_match($theme, $inHead, $match, PREG_OFFSET_CAPTURE) || preg_match($anyStyle, $inHead, $match, PREG_OFFSET_CAPTURE)) {
+        $at = $match[0][1];
+    } else {
+        $at = $head;
+    }
 
     return substr_replace($html, '<style id="spacing-utilities">'.$css.'</style>', $at, 0);
 }

@@ -42,7 +42,7 @@ export default {
           'aligncenter',
           'post-date',
           // Tags that exist only in editor content (posts, WYSIWYG fields)
-          'blockquote', 'cite', 'pre', 'code', 'kbd', 'samp', 'iframe', 'embed',
+          'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'cite', 'pre', 'code', 'kbd', 'samp', 'iframe', 'embed',
           'object', 'video', 'audio', 'figure', 'figcaption', 'table', 'caption',
           'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'hr', 'dl', 'dt', 'dd',
           'sub', 'sup', 'abbr', 'mark', 'small', 'del', 'ins', 's', 'u', 'address',
