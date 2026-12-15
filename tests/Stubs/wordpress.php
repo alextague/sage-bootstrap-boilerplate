@@ -91,6 +91,13 @@ if (! function_exists('is_search')) {
     }
 }
 
+if (! function_exists('add_action')) {
+    function add_action($hook, $callback, $priority = 10, $accepted_args = 1)
+    {
+        return true;
+    }
+}
+
 if (! class_exists('Walker_Nav_Menu')) {
     class Walker_Nav_Menu {}
 }
