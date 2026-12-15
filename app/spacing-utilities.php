@@ -92,7 +92,7 @@ function add_spacing_utilities(string $html, string $bundle): string
     // first stylesheet, so the rules still come before the theme's; the end of
     // the <head> only when it has no styles at all
     $inHead = substr($html, 0, $head);
-    $theme = '~<link\b[^>]*\bhref=["\']?(?:https?:)?(?://[^/"\'\s>]+)?'.preg_quote($bundle, '~').'[^>]*>~i';
+    $theme = '~<link\b(?=[^>]*\brel=["\']?stylesheet\b)[^>]*\bhref=["\']?(?:https?:)?(?://[^/"\'\s>]+)?'.preg_quote($bundle, '~').'[^>]*>~i';
     $anyStyle = '~<link\b[^>]*\brel=["\']?stylesheet\b[^>]*>|<style\b~i';
 
     if (preg_match($theme, $inHead, $match, PREG_OFFSET_CAPTURE) || preg_match($anyStyle, $inHead, $match, PREG_OFFSET_CAPTURE)) {

@@ -32,6 +32,13 @@ it('matches the theme stylesheet, not another Vite build', function () {
     expect($html)->toContain($plugin.'<style id="spacing-utilities">');
 });
 
+it('skips a preload link for the theme stylesheet', function () {
+    $preload = str_replace('rel="stylesheet"', 'rel="preload" as="style"', SPACING_THEME_LINK);
+    $html = add_spacing_utilities(spacing_page('<div class="sage-mt-10">', $preload.SPACING_THEME_LINK), SPACING_BUNDLE);
+
+    expect($html)->toContain($preload.'<style id="spacing-utilities">.sage-mt-10{margin-top:10px!important}</style>'.SPACING_THEME_LINK);
+});
+
 it('goes before the first stylesheet when the theme link is missing', function () {
     $combined = "<link rel='stylesheet' href='/wp-content/cache/autoptimize/css/autoptimize_1.css'>";
     $html = add_spacing_utilities(spacing_page('<div class="sage-mt-10">', '<meta charset="utf-8">'.$combined), SPACING_BUNDLE);
